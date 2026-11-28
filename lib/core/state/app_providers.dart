@@ -15,6 +15,10 @@ final categoriesProvider = FutureProvider<List<LearningCategory>>(
   (ref) => ref.watch(localDatabaseProvider).loadCategories(),
 );
 
+final roadSignsProvider = FutureProvider<List<RoadSign>>(
+  (ref) => ref.watch(localDatabaseProvider).loadRoadSigns(),
+);
+
 final lessonsProvider = FutureProvider<List<Lesson>>(
   (ref) => ref.watch(localDatabaseProvider).loadLessons(),
 );

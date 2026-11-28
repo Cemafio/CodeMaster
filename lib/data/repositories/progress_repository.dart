@@ -124,6 +124,32 @@ abstract interface class ProgressRepository {
   Future<void> save(UserProgress progress);
 }
 
+Future<void> resetCourseProgress(SharedPreferences preferences) async {
+  final progressKeys = preferences
+      .getKeys()
+      .where((key) => key.startsWith('codemaster.progress.v1'))
+      .toList();
+  for (final key in progressKeys) {
+    final raw = preferences.getString(key);
+    if (raw == null) continue;
+    try {
+      final json = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final previous = UserProgress.fromJson(json);
+      final progress = UserProgress(
+        onboardingDone: previous.onboardingDone,
+        dailyGoal: previous.dailyGoal,
+        nickname: previous.nickname,
+        soundEnabled: previous.soundEnabled,
+      );
+      await preferences.setString(key, jsonEncode(progress.toJson()));
+    } on FormatException {
+      continue;
+    } on TypeError {
+      continue;
+    }
+  }
+}
+
 class SharedPreferencesProgressRepository implements ProgressRepository {
   SharedPreferencesProgressRepository(this._preferences, {String? accountScope})
     : _key = accountScope == null

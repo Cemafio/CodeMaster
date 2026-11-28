@@ -25,6 +25,7 @@ class _SimulationScreenState extends ConsumerState<SimulationScreen> {
   List<QuizQuestion> _questions = [];
   Map<String, String> _categoryTitles = {};
   bool _ready = false;
+  bool _loadError = false;
   Timer? _timer;
   int _index = 0;
   int _secondsLeft = _secondsPerQuestion;
@@ -39,19 +40,37 @@ class _SimulationScreenState extends ConsumerState<SimulationScreen> {
   }
 
   Future<void> _prepareQuestions() async {
-    final database = ref.read(localDatabaseProvider);
-    final pool = await database.loadQuestions();
-    final categories = await database.loadCategories();
-    if (!mounted) return;
-    pool.shuffle(Random());
+    try {
+      final database = ref.read(localDatabaseProvider);
+      final pool = await database.loadQuestions();
+      final categories = await database.loadCategories();
+      if (!mounted) return;
+      pool.shuffle(Random());
+      setState(() {
+        _questions = pool.take(_questionCount).toList();
+        _categoryTitles = {
+          for (final category in categories) category.id: category.title,
+        };
+        _ready = true;
+        _loadError = false;
+      });
+      if (_questions.isNotEmpty) _startTimer();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _ready = true;
+          _loadError = true;
+        });
+      }
+    }
+  }
+
+  void _retryLoading() {
     setState(() {
-      _questions = pool.take(_questionCount).toList();
-      _categoryTitles = {
-        for (final category in categories) category.id: category.title,
-      };
-      _ready = true;
+      _ready = false;
+      _loadError = false;
     });
-    if (_questions.isNotEmpty) _startTimer();
+    unawaited(_prepareQuestions());
   }
 
   void _startTimer() {
@@ -117,12 +136,40 @@ class _SimulationScreenState extends ConsumerState<SimulationScreen> {
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: LoadingState(message: 'Préparation de la simulation…'),
+      );
+    }
+    if (_loadError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Simulation d’examen')),
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Simulation indisponible',
+          message: 'Les questions locales n’ont pas pu être chargées.',
+          actionLabel: 'Réessayer',
+          onAction: _retryLoading,
+        ),
+      );
     }
     if (_questions.isEmpty) {
-      return const Scaffold(
-        body: Center(
-          child: Text('Aucune question disponible pour la simulation.'),
+      final isAdmin =
+          ref.watch(authSessionProvider).currentUser?.isAdmin ?? false;
+      return Scaffold(
+        appBar: AppBar(title: const Text('Simulation d’examen')),
+        body: EmptyState(
+          icon: Icons.timer_outlined,
+          title: 'Aucune question disponible',
+          message: isAdmin
+              ? 'Crée des leçons et des questions dans l’espace administrateur pour préparer la simulation.'
+              : 'La simulation sera disponible lorsque des questions auront été ajoutées au parcours.',
+          actionLabel: isAdmin
+              ? 'Ouvrir l’administration'
+              : 'Retour à l’accueil',
+          actionIcon: isAdmin
+              ? Icons.admin_panel_settings_rounded
+              : Icons.home_rounded,
+          onAction: () => context.go(isAdmin ? '/admin' : '/home'),
         ),
       );
     }

@@ -16,11 +16,22 @@ class RevisionScreen extends ConsumerWidget {
     final questionState = ref.watch(allQuestionsProvider);
     final categoryState = ref.watch(categoriesProvider);
     if (questionState.isLoading || categoryState.isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: LoadingState(message: 'Chargement des révisions…'),
+      );
     }
     if (questionState.hasError || categoryState.hasError) {
-      return const Scaffold(
-        body: Center(child: Text('Impossible de charger les révisions.')),
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Révisions indisponibles',
+          message: 'Les questions locales n’ont pas pu être chargées.',
+          actionLabel: 'Réessayer',
+          onAction: () {
+            ref.invalidate(allQuestionsProvider);
+            ref.invalidate(categoriesProvider);
+          },
+        ),
       );
     }
     final questionBank = questionState.requireValue;
@@ -41,42 +52,14 @@ class RevisionScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Révision des erreurs')),
       body: PagePadding(
         child: wrongQuestions.isEmpty
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 88,
-                      height: 88,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE5F4EB),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check_rounded,
-                        color: AppTheme.green,
-                        size: 45,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Tout est à jour !',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      'Les erreurs rencontrées apparaîtront ici pour vous aider à les maîtriser.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 20),
-                    OutlinedButton.icon(
-                      onPressed: () => context.go('/learn'),
-                      icon: const Icon(Icons.route_rounded),
-                      label: const Text('Explorer les leçons'),
-                    ),
-                  ],
-                ),
+            ? EmptyState(
+                icon: Icons.check_rounded,
+                title: 'Aucune erreur à réviser',
+                message:
+                    'Les questions ratées apparaîtront ici après tes leçons.',
+                actionLabel: 'Voir le parcours',
+                actionIcon: Icons.route_rounded,
+                onAction: () => context.go('/learn'),
               )
             : ListView(
                 children: [

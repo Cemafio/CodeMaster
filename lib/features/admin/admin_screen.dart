@@ -1,11 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/state/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/learning_models.dart';
 import '../../data/repositories/local_database.dart';
+import '../../shared/widgets/road_sign_artwork.dart';
 import '../../shared/widgets/ui_components.dart';
 
 class AdminScreen extends ConsumerWidget {
@@ -14,11 +18,13 @@ class AdminScreen extends ConsumerWidget {
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(categoriesProvider);
     ref.invalidate(lessonsProvider);
+    ref.invalidate(roadSignsProvider);
     ref.invalidate(databaseSummaryProvider);
     ref.invalidate(adminUsersProvider);
     await Future.wait([
       ref.read(categoriesProvider.future),
       ref.read(lessonsProvider.future),
+      ref.read(roadSignsProvider.future),
       ref.read(databaseSummaryProvider.future),
       ref.read(adminUsersProvider.future),
     ]);
@@ -73,24 +79,78 @@ class AdminScreen extends ConsumerWidget {
     await _refresh(ref);
   }
 
+  Future<void> _editRoadSign(
+    BuildContext context,
+    WidgetRef ref, {
+    RoadSign? sign,
+  }) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => _RoadSignEditor(sign: sign),
+    );
+    if (saved == true) {
+      ref.invalidate(roadSignsProvider);
+      await ref.read(roadSignsProvider.future);
+    }
+  }
+
+  Future<void> _deleteRoadSign(
+    BuildContext context,
+    WidgetRef ref,
+    RoadSign sign,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Supprimer ce panneau ?'),
+        content: Text('« ${sign.name} » sera retiré de la bibliothèque.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(localDatabaseProvider).deleteRoadSign(sign.id);
+    ref.invalidate(roadSignsProvider);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final categoriesState = ref.watch(categoriesProvider);
     final lessonsState = ref.watch(lessonsProvider);
     final summaryState = ref.watch(databaseSummaryProvider);
     final usersState = ref.watch(adminUsersProvider);
+    final roadSignsState = ref.watch(roadSignsProvider);
     if (categoriesState.isLoading || lessonsState.isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: LoadingState(message: 'Chargement de l’espace admin…'),
+      );
     }
     if (categoriesState.hasError || lessonsState.hasError) {
-      return const Scaffold(
-        body: Center(child: Text('Impossible de charger les données.')),
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Données indisponibles',
+          message: 'Les contenus locaux n’ont pas pu être chargés.',
+          actionLabel: 'Réessayer',
+          onAction: () {
+            ref.invalidate(categoriesProvider);
+            ref.invalidate(lessonsProvider);
+          },
+        ),
       );
     }
     final categories = categoriesState.requireValue;
     final lessons = lessonsState.requireValue;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Espace administrateur'),
@@ -104,6 +164,7 @@ class AdminScreen extends ConsumerWidget {
           bottom: const TabBar(
             tabs: [
               Tab(icon: Icon(Icons.menu_book_rounded), text: 'Leçons'),
+              Tab(icon: Icon(Icons.traffic_rounded), text: 'Panneaux'),
               Tab(icon: Icon(Icons.people_alt_rounded), text: 'Comptes'),
             ],
           ),
@@ -133,6 +194,23 @@ class AdminScreen extends ConsumerWidget {
                 await _refresh(ref);
               },
               onRefresh: () => _refresh(ref),
+            ),
+            roadSignsState.when(
+              loading: () =>
+                  const LoadingState(message: 'Chargement de la bibliothèque…'),
+              error: (_, _) => EmptyState(
+                icon: Icons.cloud_off_rounded,
+                title: 'Bibliothèque indisponible',
+                message: 'Impossible de charger les panneaux.',
+                actionLabel: 'Réessayer',
+                onAction: () => ref.invalidate(roadSignsProvider),
+              ),
+              data: (signs) => _AdminRoadSignsTab(
+                signs: signs,
+                onAdd: () => _editRoadSign(context, ref),
+                onEdit: (sign) => _editRoadSign(context, ref, sign: sign),
+                onDelete: (sign) => _deleteRoadSign(context, ref, sign),
+              ),
             ),
             _AdminAccountsTab(
               summaryState: summaryState,
@@ -318,6 +396,97 @@ class _AdminLessonsTabState extends State<_AdminLessonsTab> {
       ),
     );
   }
+}
+
+class _AdminRoadSignsTab extends StatelessWidget {
+  const _AdminRoadSignsTab({
+    required this.signs,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final List<RoadSign> signs;
+  final VoidCallback onAdd;
+  final ValueChanged<RoadSign> onEdit;
+  final ValueChanged<RoadSign> onDelete;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.transparent,
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: onAdd,
+      icon: const Icon(Icons.add_rounded),
+      label: const Text('Ajouter un panneau'),
+    ),
+    body: signs.isEmpty
+        ? const EmptyState(
+            icon: Icons.traffic_rounded,
+            title: 'Bibliothèque vide',
+            message: 'Ajoute les panneaux de ta formation ici.',
+          )
+        : ListView.separated(
+            padding: const EdgeInsets.fromLTRB(17, 14, 17, 95),
+            itemCount: signs.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(height: 9),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return const Padding(
+                  padding: EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'Gère les noms, significations, explications et illustrations de la bibliothèque.',
+                    style: TextStyle(color: AppTheme.muted),
+                  ),
+                );
+              }
+              final sign = signs[index - 1];
+              return AppCard(
+                child: Row(
+                  children: [
+                    RoadSignArtwork(
+                      kind: sign.kind,
+                      size: 52,
+                      semanticLabel: sign.name,
+                      imageBytes: sign.imageBytes,
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sign.name,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            '${sign.category} · ${sign.meaning}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppTheme.muted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      onSelected: (action) =>
+                          action == 'edit' ? onEdit(sign) : onDelete(sign),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'edit', child: Text('Modifier')),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Supprimer'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+  );
 }
 
 class _AdminAccountsTab extends StatelessWidget {
@@ -753,8 +922,21 @@ class LessonQuestionsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lessons = ref.watch(lessonsProvider);
-    if (!lessons.hasValue) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (lessons.isLoading) {
+      return const Scaffold(
+        body: LoadingState(message: 'Chargement de la leçon…'),
+      );
+    }
+    if (lessons.hasError) {
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Leçon indisponible',
+          message: 'Le contenu local n’a pas pu être chargé.',
+          actionLabel: 'Réessayer',
+          onAction: () => ref.invalidate(lessonsProvider),
+        ),
+      );
     }
     final matches = lessons.requireValue.where(
       (lesson) => lesson.id == lessonId,
@@ -1106,4 +1288,263 @@ class _QuestionEditorState extends State<_QuestionEditor> {
       ),
     );
   }
+}
+
+class _RoadSignEditor extends StatefulWidget {
+  const _RoadSignEditor({this.sign});
+
+  final RoadSign? sign;
+
+  @override
+  State<_RoadSignEditor> createState() => _RoadSignEditorState();
+}
+
+class _RoadSignEditorState extends State<_RoadSignEditor> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _meaning;
+  late final TextEditingController _explanation;
+  late String _category;
+  late RoadSignKind _kind;
+  late Uint8List? _imageBytes;
+
+  static const _categories = [
+    'Danger',
+    'Interdiction',
+    'Obligation',
+    'Indication',
+    'Priorité',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final sign = widget.sign;
+    _name = TextEditingController(text: sign?.name ?? '');
+    _meaning = TextEditingController(text: sign?.meaning ?? '');
+    _explanation = TextEditingController(text: sign?.explanation ?? '');
+    _category = sign?.category ?? _categories.first;
+    _kind = sign?.kind ?? RoadSignKind.stop;
+    _imageBytes = sign?.imageBytes;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _meaning.dispose();
+    _explanation.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final colorValue = switch (_category) {
+      'Danger' => 0xFFEA5A55,
+      'Interdiction' => 0xFFD94848,
+      'Obligation' => 0xFF4388DB,
+      'Indication' => 0xFF4388DB,
+      _ => 0xFFEA5A55,
+    };
+    final sign = RoadSign(
+      id: widget.sign?.id ?? '',
+      name: _name.text.trim(),
+      meaning: _meaning.text.trim(),
+      explanation: _explanation.text.trim(),
+      category: _category,
+      kind: _kind,
+      colorValue: colorValue,
+      imageBytes: _imageBytes,
+    );
+    await ProviderScope.containerOf(
+      context,
+    ).read(localDatabaseProvider).saveRoadSign(sign);
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  Future<void> _pickImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 88,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() => _imageBytes = bytes);
+    } catch (error) {
+      debugPrint('Échec de la sélection du panneau : $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de charger cette image : $error')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dialogHeight = MediaQuery.sizeOf(context).height * .88;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      child: SizedBox(
+        width: 620,
+        height: dialogHeight,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(23, 21, 23, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.sign == null ? 'Nouveau panneau' : 'Modifier le panneau',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 15),
+              Expanded(
+                child: Form(
+                  key: _formKey,
+                  child: ListView(
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 170,
+                          height: 150,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F6F4),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: RoadSignArtwork(
+                            kind: _kind,
+                            size: 126,
+                            semanticLabel: _name.text,
+                            imageBytes: _imageBytes,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _pickImage,
+                            icon: const Icon(Icons.image_outlined),
+                            label: Text(
+                              _imageBytes == null
+                                  ? 'Importer une image'
+                                  : 'Changer l’image',
+                            ),
+                          ),
+                          if (_imageBytes != null)
+                            TextButton.icon(
+                              onPressed: () =>
+                                  setState(() => _imageBytes = null),
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              label: const Text('Retirer'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _name,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom du panneau',
+                        ),
+                        validator: _requiredField,
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _category,
+                        decoration: const InputDecoration(
+                          labelText: 'Catégorie',
+                        ),
+                        items: [
+                          for (final category in _categories)
+                            DropdownMenuItem(
+                              value: category,
+                              child: Text(category),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _category = value!),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<RoadSignKind>(
+                        initialValue: _kind,
+                        decoration: const InputDecoration(
+                          labelText: 'Illustration',
+                        ),
+                        items: [
+                          for (final kind in RoadSignKind.values)
+                            DropdownMenuItem(
+                              value: kind,
+                              child: Text(_kindLabel(kind)),
+                            ),
+                        ],
+                        onChanged: (value) => setState(() => _kind = value!),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _meaning,
+                        decoration: const InputDecoration(
+                          labelText: 'Signification',
+                        ),
+                        minLines: 2,
+                        maxLines: 4,
+                        validator: _requiredField,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _explanation,
+                        decoration: const InputDecoration(
+                          labelText: 'Explication détaillée',
+                        ),
+                        minLines: 3,
+                        maxLines: 6,
+                        validator: _requiredField,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Annuler'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _save,
+                    child: const Text('Enregistrer'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String? _requiredField(String? value) => value == null || value.trim().isEmpty
+      ? 'Ce champ est obligatoire.'
+      : null;
+
+  String _kindLabel(RoadSignKind kind) => switch (kind) {
+    RoadSignKind.dangerCurve => 'Virage dangereux',
+    RoadSignKind.slipperyRoad => 'Chaussée glissante',
+    RoadSignKind.noEntry => 'Sens interdit',
+    RoadSignKind.speedLimit => 'Limitation de vitesse',
+    RoadSignKind.straightAhead => 'Tout droit obligatoire',
+    RoadSignKind.cycleTrack => 'Piste cyclable',
+    RoadSignKind.parking => 'Stationnement',
+    RoadSignKind.pedestrianCrossing => 'Passage piéton',
+    RoadSignKind.stop => 'STOP',
+    RoadSignKind.yield => 'Cédez-le-passage',
+  };
 }

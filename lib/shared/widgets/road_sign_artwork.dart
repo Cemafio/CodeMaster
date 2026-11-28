@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -12,11 +13,13 @@ class RoadSignArtwork extends StatelessWidget {
     required this.kind,
     this.size = 72,
     this.semanticLabel,
+    this.imageBytes,
   });
 
   final RoadSignKind kind;
   final double size;
   final String? semanticLabel;
+  final Uint8List? imageBytes;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -24,7 +27,9 @@ class RoadSignArtwork extends StatelessWidget {
     label: semanticLabel ?? _defaultLabel(kind),
     child: SizedBox.square(
       dimension: size,
-      child: CustomPaint(painter: _RoadSignPainter(kind)),
+      child: imageBytes == null
+          ? CustomPaint(painter: _RoadSignPainter(kind))
+          : Image.memory(imageBytes!, fit: BoxFit.contain),
     ),
   );
 

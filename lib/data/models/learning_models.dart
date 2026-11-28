@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 enum LessonStatus { completed, available, locked }
 
 class LearningCategory {
@@ -82,18 +84,22 @@ class QuizQuestion {
 
 class RoadSign {
   const RoadSign({
+    this.id = '',
     required this.name,
     required this.meaning,
     required this.explanation,
     required this.category,
     required this.kind,
     required this.colorValue,
+    this.imageBytes,
   });
 
+  final String id;
   final String name;
   final String meaning;
   final String explanation;
   final String category;
   final RoadSignKind kind;
   final int colorValue;
+  final Uint8List? imageBytes;
 }

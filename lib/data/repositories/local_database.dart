@@ -105,9 +105,10 @@ class AuthSession extends ChangeNotifier {
 }
 
 class LocalDatabase {
-  LocalDatabase._(this.db);
+  LocalDatabase._(this.db, {required this.didClearTrainingContent});
 
   final Database db;
+  final bool didClearTrainingContent;
   static const _sessionKey = 'codemaster.auth.user_id';
 
   static Future<LocalDatabase> open() async {
@@ -121,30 +122,71 @@ class LocalDatabase {
       databaseFactory = databaseFactoryFfi;
       final directory = await getApplicationSupportDirectory();
       final filePath = p.join(directory.path, 'codemaster.db');
+      var didClearTrainingContent = false;
       final database = await openDatabase(
         filePath,
-        version: 1,
+        version: 4,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
-        onCreate: _createSchema,
+        onCreate: (db, version) async {
+          didClearTrainingContent = true;
+          await _createSchema(db, version);
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          didClearTrainingContent = oldVersion < 2;
+          await _upgradeSchema(db, oldVersion, newVersion);
+        },
       );
-      final store = LocalDatabase._(database);
-      await store._seedDemoData();
+      final store = LocalDatabase._(
+        database,
+        didClearTrainingContent: didClearTrainingContent,
+      );
+      await store._ensureCategories();
       return store;
     }
     final directory = await getDatabasesPath();
+    var didClearTrainingContent = false;
     final database = await openDatabase(
       p.join(directory, 'codemaster.db'),
-      version: 1,
+      version: 4,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
-      onCreate: _createSchema,
+      onCreate: (db, version) async {
+        didClearTrainingContent = true;
+        await _createSchema(db, version);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        didClearTrainingContent = oldVersion < 2;
+        await _upgradeSchema(db, oldVersion, newVersion);
+      },
     );
-    final store = LocalDatabase._(database);
-    await store._seedDemoData();
+    final store = LocalDatabase._(
+      database,
+      didClearTrainingContent: didClearTrainingContent,
+    );
+    await store._ensureCategories();
     return store;
+  }
+
+  static Future<void> _upgradeSchema(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      await db.delete('questions');
+      await db.delete('lessons');
+      await db.delete('answer_attempts');
+    }
+    if (oldVersion < 3) {
+      await _createRoadSignsTable(db);
+      await _seedRoadSigns(db);
+    }
+    if (oldVersion >= 3 && oldVersion < 4) {
+      await db.execute('ALTER TABLE road_signs ADD COLUMN image_bytes BLOB');
+    }
   }
 
   static Future<void> _createSchema(Database db, int version) async {
@@ -202,9 +244,41 @@ class LocalDatabase {
         answered_at TEXT NOT NULL
       )
     ''');
+    await _createRoadSignsTable(db);
+    await _seedRoadSigns(db);
   }
 
-  Future<void> _seedDemoData() async {
+  static Future<void> _createRoadSignsTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE road_signs (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        meaning TEXT NOT NULL,
+        explanation TEXT NOT NULL,
+        category TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        color_value INTEGER NOT NULL,
+        image_bytes BLOB
+      )
+    ''');
+  }
+
+  static Future<void> _seedRoadSigns(DatabaseExecutor db) async {
+    for (final sign in roadSigns) {
+      await db.insert('road_signs', {
+        'id': sign.kind.name,
+        'name': sign.name,
+        'meaning': sign.meaning,
+        'explanation': sign.explanation,
+        'category': sign.category,
+        'kind': sign.kind.name,
+        'color_value': sign.colorValue,
+        'image_bytes': sign.imageBytes,
+      });
+    }
+  }
+
+  Future<void> _ensureCategories() async {
     final seeded = await db.query('categories', limit: 1);
     if (seeded.isNotEmpty) return;
     await db.transaction((txn) async {
@@ -215,38 +289,6 @@ class LocalDatabase {
           'subtitle': category.subtitle,
           'icon': category.icon,
           'color_value': category.colorValue,
-        });
-        for (var index = 0; index < 5; index++) {
-          final lessonId = '${category.id}-${index + 1}';
-          await txn.insert('lessons', {
-            'id': lessonId,
-            'category_id': category.id,
-            'title': '${category.title} · étape ${index + 1}',
-            'description':
-                '${category.subtitle} — notions ${index * 2 + 1} et ${index * 2 + 2}',
-            'difficulty': index < 2
-                ? 'Facile'
-                : (index < 4 ? 'Intermédiaire' : 'Avancé'),
-            'lesson_order': index + 1,
-            'is_active': 1,
-          });
-        }
-      }
-      for (final question in questions) {
-        final match = RegExp(r'q(\d+)$').firstMatch(question.id);
-        final number = int.tryParse(match?.group(1) ?? '') ?? 1;
-        final lessonId = '${question.categoryId}-${((number - 1) ~/ 2) + 1}';
-        await txn.insert('questions', {
-          'id': question.id,
-          'category_id': question.categoryId,
-          'lesson_id': lessonId,
-          'prompt': question.prompt,
-          'answers_json': jsonEncode(question.answers),
-          'correct_answer': question.correctAnswer,
-          'explanation': question.explanation,
-          'difficulty': question.difficulty,
-          'type': question.type.name,
-          'sign_kind': question.signKind?.name,
         });
       }
     });
@@ -337,6 +379,50 @@ class LocalDatabase {
           ),
         )
         .toList();
+  }
+
+  Future<List<RoadSign>> loadRoadSigns() async {
+    final rows = await db.query(
+      'road_signs',
+      orderBy: 'category, name COLLATE NOCASE',
+    );
+    return rows
+        .map(
+          (row) => RoadSign(
+            id: row['id']! as String,
+            name: row['name']! as String,
+            meaning: row['meaning']! as String,
+            explanation: row['explanation']! as String,
+            category: row['category']! as String,
+            kind: RoadSignKind.values.firstWhere(
+              (kind) => kind.name == row['kind'],
+              orElse: () => RoadSignKind.stop,
+            ),
+            colorValue: row['color_value']! as int,
+            imageBytes: row['image_bytes'] as Uint8List?,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> saveRoadSign(RoadSign sign) async {
+    final id = sign.id.isEmpty
+        ? 'sign_${DateTime.now().microsecondsSinceEpoch}'
+        : sign.id;
+    await db.insert('road_signs', {
+      'id': id,
+      'name': sign.name,
+      'meaning': sign.meaning,
+      'explanation': sign.explanation,
+      'category': sign.category,
+      'kind': sign.kind.name,
+      'color_value': sign.colorValue,
+      'image_bytes': sign.imageBytes,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteRoadSign(String id) async {
+    await db.delete('road_signs', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<List<Lesson>> loadLessons({String? categoryId}) async {

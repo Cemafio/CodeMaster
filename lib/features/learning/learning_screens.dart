@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/state/progress_controller.dart';
 import '../../core/theme/app_theme.dart';
-import '../../data/mock/demo_content.dart';
 import '../../data/models/learning_models.dart';
 import '../../shared/widgets/ui_components.dart';
 import '../../shared/widgets/road_sign_artwork.dart';
@@ -19,11 +18,22 @@ class LearningScreen extends ConsumerWidget {
     final categoriesState = ref.watch(categoriesProvider);
     final lessonsState = ref.watch(lessonsProvider);
     if (categoriesState.isLoading || lessonsState.isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: LoadingState(message: 'Chargement des leçons…'),
+      );
     }
     if (categoriesState.hasError || lessonsState.hasError) {
-      return const Scaffold(
-        body: Center(child: Text('Impossible de charger le parcours.')),
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Parcours indisponible',
+          message: 'Le contenu local n’a pas pu être chargé.',
+          actionLabel: 'Réessayer',
+          onAction: () {
+            ref.invalidate(categoriesProvider);
+            ref.invalidate(lessonsProvider);
+          },
+        ),
       );
     }
     final categories = categoriesState.requireValue;
@@ -60,7 +70,7 @@ class LearningScreen extends ConsumerWidget {
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Données de démonstration : les situations ne remplacent pas les règles officielles locales.',
+                      'Les leçons sont créées par l’administrateur. Leur contenu doit être vérifié avant toute utilisation pédagogique.',
                       style: TextStyle(
                         fontSize: 12,
                         color: Color(0xFF355577),
@@ -72,10 +82,44 @@ class LearningScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 18),
+            if (lessons.isEmpty)
+              AppCard(
+                color: const Color(0xFFFFF3D7),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.edit_note_rounded,
+                      color: Color(0xFFD69B22),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Le parcours est vide. Crée tes leçons et questions dans l’espace administrateur.',
+                        style: TextStyle(fontSize: 12, height: 1.4),
+                      ),
+                    ),
+                    if (ref.read(authSessionProvider).currentUser?.isAdmin ??
+                        false)
+                      IconButton(
+                        onPressed: () => context.push('/admin'),
+                        tooltip: 'Ouvrir l’administration',
+                        icon: const Icon(Icons.arrow_forward_rounded),
+                      ),
+                  ],
+                ),
+              ),
+            if (lessons.isEmpty) const SizedBox(height: 12),
             for (final category in categories) ...[
               _CategoryProgressCard(
                 category: category,
-                completed: progress.lessonCounts[category.id] ?? 0,
+                completed: (progress.lessonCounts[category.id] ?? 0)
+                    .clamp(
+                      0,
+                      lessons
+                          .where((lesson) => lesson.categoryId == category.id)
+                          .length,
+                    )
+                    .toInt(),
                 lessons: lessons
                     .where((lesson) => lesson.categoryId == category.id)
                     .toList(),
@@ -216,28 +260,45 @@ class _LessonNode extends StatelessWidget {
   }
 }
 
-class RoadSignsScreen extends StatefulWidget {
+class RoadSignsScreen extends ConsumerStatefulWidget {
   const RoadSignsScreen({super.key});
 
   @override
-  State<RoadSignsScreen> createState() => _RoadSignsScreenState();
+  ConsumerState<RoadSignsScreen> createState() => _RoadSignsScreenState();
 }
 
-class _RoadSignsScreenState extends State<RoadSignsScreen> {
+class _RoadSignsScreenState extends ConsumerState<RoadSignsScreen> {
   String _selected = 'Tous';
-  final _filters = const [
-    'Tous',
-    'Danger',
-    'Interdiction',
-    'Obligation',
-    'Indication',
-    'Priorité',
-  ];
 
   @override
   Widget build(BuildContext context) {
-    final filtered = roadSigns
-        .where((sign) => _selected == 'Tous' || sign.category == _selected)
+    final signsState = ref.watch(roadSignsProvider);
+    if (signsState.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Panneaux de signalisation')),
+        body: const LoadingState(message: 'Chargement des panneaux…'),
+      );
+    }
+    if (signsState.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Panneaux de signalisation')),
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Bibliothèque indisponible',
+          message: 'Les panneaux n’ont pas pu être chargés.',
+          actionLabel: 'Réessayer',
+          onAction: () => ref.invalidate(roadSignsProvider),
+        ),
+      );
+    }
+    final signs = signsState.requireValue;
+    final filters = ['Tous', ...signs.map((sign) => sign.category).toSet()];
+    final selectedCategory = filters.contains(_selected) ? _selected : 'Tous';
+    final filtered = signs
+        .where(
+          (sign) =>
+              selectedCategory == 'Tous' || sign.category == selectedCategory,
+        )
         .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Panneaux de signalisation')),
@@ -246,7 +307,7 @@ class _RoadSignsScreenState extends State<RoadSignsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Exemples illustratifs de démonstration.',
+              'Panneaux enregistrés dans la bibliothèque locale.',
               style: TextStyle(color: AppTheme.muted),
             ),
             const SizedBox(height: 13),
@@ -255,12 +316,12 @@ class _RoadSignsScreenState extends State<RoadSignsScreen> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  for (final filter in _filters)
+                  for (final filter in filters)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
                         label: Text(filter),
-                        selected: _selected == filter,
+                        selected: selectedCategory == filter,
                         onSelected: (_) => setState(() => _selected = filter),
                       ),
                     ),
@@ -269,12 +330,19 @@ class _RoadSignsScreenState extends State<RoadSignsScreen> {
             ),
             const SizedBox(height: 13),
             Expanded(
-              child: ListView.separated(
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) =>
-                    _SignCard(sign: filtered[index]),
-              ),
+              child: filtered.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.traffic_rounded,
+                      title: 'Aucun panneau pour le moment',
+                      message:
+                          'Les panneaux ajoutés par l’administrateur apparaîtront ici.',
+                    )
+                  : ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) =>
+                          _SignCard(sign: filtered[index]),
+                    ),
             ),
           ],
         ),
@@ -304,6 +372,7 @@ class _SignCard extends StatelessWidget {
             kind: sign.kind,
             size: 60,
             semanticLabel: sign.name,
+            imageBytes: sign.imageBytes,
           ),
         ),
         const SizedBox(width: 14),

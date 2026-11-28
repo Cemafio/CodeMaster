@@ -22,10 +22,10 @@ Vérification statique :
 ## Organisation
 
 - `lib/core/` : thème Material 3, navigation GoRouter et état Riverpod.
-- `lib/data/` : modèles, contenus de démonstration et base SQLite locale.
+- `lib/data/` : modèles, thèmes, illustrations de panneaux et base SQLite locale.
 - `lib/features/` : connexion, espace admin, onboarding, accueil, parcours, quiz, révision, statistiques et profil.
 - `lib/shared/` : composants d'interface réutilisables.
 
 Le premier compte créé reçoit le rôle administrateur. Depuis **Mon profil → Espace administrateur**, il est possible de créer, modifier et supprimer des leçons et leurs questions, puis de consulter les comptes et les réponses enregistrées. Les comptes et contenus restent propres à l'appareil et ne sont pas synchronisés.
 
-Le contenu de démonstration est copié dans SQLite au premier démarrage. Les modifications effectuées ensuite dans l'espace administrateur sont utilisées dans le parcours et les quiz.
+Les thèmes sont disponibles dès le premier démarrage, mais la base commence sans leçons ni questions. Crée le contenu de la formation depuis l’espace administrateur ; il sera ensuite utilisé dans le parcours, les quiz et les simulations.

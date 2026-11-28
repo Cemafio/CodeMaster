@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/state/app_providers.dart';
 import '../../core/state/progress_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/mock/demo_content.dart';
@@ -19,6 +20,44 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(progressProvider);
     final primary = categories.first;
+    final lessonsState = ref.watch(lessonsProvider);
+    if (lessonsState.isLoading) {
+      return const Scaffold(
+        body: LoadingState(message: 'Chargement de ton parcours…'),
+      );
+    }
+    if (lessonsState.hasError) {
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Parcours indisponible',
+          message: 'Le contenu local n’a pas pu être chargé.',
+          actionLabel: 'Réessayer',
+          onAction: () => ref.invalidate(lessonsProvider),
+        ),
+      );
+    }
+    final lessons = lessonsState.requireValue;
+    final categoryLessons = lessons
+        .where((lesson) => lesson.categoryId == primary.id)
+        .toList();
+    final completed = (progress.lessonCounts[primary.id] ?? 0)
+        .clamp(0, categoryLessons.length)
+        .toInt();
+    final nextLesson = completed < categoryLessons.length
+        ? categoryLessons[completed]
+        : null;
+    final questionState = nextLesson == null
+        ? null
+        : ref.watch(
+            lessonQuestionsProvider((
+              categoryId: primary.id,
+              lessonId: nextLesson.id,
+            )),
+          );
+    final questionCount = questionState?.valueOrNull?.length ?? 0;
+    final isAdmin =
+        ref.watch(authSessionProvider).currentUser?.isAdmin ?? false;
     final dailyRatio = (progress.dailyCorrect / progress.dailyGoal).clamp(
       0.0,
       1.0,
@@ -105,8 +144,18 @@ class HomeScreen extends ConsumerWidget {
             SliverToBoxAdapter(
               child: _NextLessonCard(
                 category: primary,
-                completed: progress.lessonCounts[primary.id] ?? 0,
-                onTap: () => context.push('/quiz/${primary.id}'),
+                lesson: nextLesson,
+                completed: completed,
+                totalLessons: categoryLessons.length,
+                questionCount: questionCount,
+                questionLoading: questionState?.isLoading ?? false,
+                questionError: questionState?.hasError ?? false,
+                isAdmin: isAdmin,
+                onTap: nextLesson == null
+                    ? () => context.go(isAdmin ? '/admin' : '/learn')
+                    : () => context.push(
+                        '/quiz/${primary.id}?lessonId=${nextLesson.id}',
+                      ),
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -173,7 +222,7 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             SizedBox(height: 4),
                             Text(
-                              '10 questions · 15 s par question · badge à 80 %',
+                              'Jusqu’à 10 questions · 15 s chacune · badge à 80 %',
                               style: TextStyle(
                                 color: AppTheme.muted,
                                 fontSize: 11,
@@ -592,96 +641,136 @@ class _DailyGoalCard extends StatelessWidget {
 class _NextLessonCard extends StatelessWidget {
   const _NextLessonCard({
     required this.category,
+    required this.lesson,
     required this.completed,
+    required this.totalLessons,
+    required this.questionCount,
+    required this.questionLoading,
+    required this.questionError,
+    required this.isAdmin,
     required this.onTap,
   });
   final LearningCategory category;
+  final Lesson? lesson;
   final int completed;
+  final int totalLessons;
+  final int questionCount;
+  final bool questionLoading;
+  final bool questionError;
+  final bool isAdmin;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(24),
-    child: AppCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Container(
-            width: 62,
-            height: 68,
-            decoration: BoxDecoration(
-              color: Color(category.colorValue).withValues(alpha: .09),
-              borderRadius: BorderRadius.circular(19),
+  Widget build(BuildContext context) {
+    final estimatedMinutes = math.max(1, (questionCount * 18 / 60).ceil());
+    final detail = totalLessons == 0
+        ? (isAdmin
+              ? 'Ajoute des leçons depuis ton espace admin.'
+              : 'Les premières leçons seront bientôt disponibles.')
+        : (lesson == null
+              ? 'Retrouve tes leçons dans le parcours.'
+              : (questionLoading
+                    ? 'Chargement des questions…'
+                    : (questionError
+                          ? 'Impossible de charger cette leçon.'
+                          : (questionCount == 0
+                                ? 'Ajoute les questions à cette leçon depuis l’espace admin.'
+                                : '$questionCount question${questionCount == 1 ? '' : 's'} · environ $estimatedMinutes min'))));
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: AppCard(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Container(
+              width: 62,
+              height: 68,
+              decoration: BoxDecoration(
+                color: Color(category.colorValue).withValues(alpha: .09),
+                borderRadius: BorderRadius.circular(19),
+              ),
+              child: Center(child: CategoryGlyph(category: category, size: 47)),
             ),
-            child: Center(child: CategoryGlyph(category: category, size: 47)),
-          ),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'PROCHAINE LEÇON',
-                  style: TextStyle(
-                    color: Color(category.colorValue),
-                    fontSize: 9,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: .8,
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    totalLessons == 0
+                        ? 'PARCOURS À CRÉER'
+                        : (lesson == null
+                              ? 'PARCOURS TERMINÉ'
+                              : 'PROCHAINE LEÇON'),
+                    style: TextStyle(
+                      color: Color(category.colorValue),
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: .8,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  category.title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    Expanded(
-                      child: MiniProgress(
-                        value: completed / 5,
-                        color: Color(category.colorValue),
-                        height: 5,
-                      ),
+                  const SizedBox(height: 5),
+                  Text(
+                    lesson?.title ??
+                        (totalLessons == 0
+                            ? 'Aucune leçon créée'
+                            : 'Bravo, tout est terminé !'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 5),
+                  if (totalLessons > 0)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: MiniProgress(
+                            value: completed / totalLessons,
+                            color: Color(category.colorValue),
+                            height: 5,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          '$completed/$totalLessons',
+                          style: const TextStyle(
+                            color: AppTheme.muted,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 7),
-                    Text(
-                      '$completed/5',
-                      style: const TextStyle(
-                        color: AppTheme.muted,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  '10 questions · environ 3 min',
-                  style: TextStyle(color: AppTheme.muted, fontSize: 10),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: AppTheme.muted, fontSize: 10),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 9),
-          Container(
-            width: 40,
-            height: 40,
-            decoration: const BoxDecoration(
-              color: AppTheme.green,
-              shape: BoxShape.circle,
+            const SizedBox(width: 9),
+            Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(
+                color: AppTheme.green,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.arrow_forward_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
             ),
-            child: const Icon(
-              Icons.arrow_forward_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _TopicCard extends StatelessWidget {

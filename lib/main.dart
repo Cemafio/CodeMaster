@@ -23,6 +23,8 @@ class CodeMasterBootstrap extends StatefulWidget {
 }
 
 class _CodeMasterBootstrapState extends State<CodeMasterBootstrap> {
+  static const _emptyCourseProgressResetKey =
+      'codemaster.progress.reset.empty_lessons.v1';
   late Future<_BootstrapData> _startup;
 
   @override
@@ -32,30 +34,43 @@ class _CodeMasterBootstrapState extends State<CodeMasterBootstrap> {
   }
 
   Future<_BootstrapData> _loadApp() async {
-    final preferencesFuture = SharedPreferences.getInstance();
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    final preferences = await preferencesFuture;
-    final database = await LocalDatabase.open();
-    final restoredUser = await database.restoreSession(preferences);
-    final repository = SharedPreferencesProgressRepository(
-      preferences,
-      accountScope: restoredUser == null || restoredUser.id == 1
-          ? null
-          : 'user_${restoredUser.id}',
-    );
-    final progress = await repository.load();
-    final authSession = AuthSession(
-      database: database,
-      preferences: preferences,
-      initialUser: restoredUser,
-      onboardingDone: progress.onboardingDone,
-    );
-    return _BootstrapData(
-      repository: repository,
-      progress: progress,
-      database: database,
-      authSession: authSession,
-    );
+    final startupClock = Stopwatch()..start();
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final database = await LocalDatabase.open();
+      final resetWasApplied =
+          preferences.getBool(_emptyCourseProgressResetKey) ?? false;
+      if (database.didClearTrainingContent || !resetWasApplied) {
+        await resetCourseProgress(preferences);
+        await preferences.setBool(_emptyCourseProgressResetKey, true);
+      }
+      final restoredUser = await database.restoreSession(preferences);
+      final repository = SharedPreferencesProgressRepository(
+        preferences,
+        accountScope: restoredUser == null || restoredUser.id == 1
+            ? null
+            : 'user_${restoredUser.id}',
+      );
+      final progress = await repository.load();
+      final authSession = AuthSession(
+        database: database,
+        preferences: preferences,
+        initialUser: restoredUser,
+        onboardingDone: progress.onboardingDone,
+      );
+      return _BootstrapData(
+        repository: repository,
+        progress: progress,
+        database: database,
+        authSession: authSession,
+      );
+    } finally {
+      const minimumSplashDuration = Duration(seconds: 4);
+      final remaining = minimumSplashDuration - startupClock.elapsed;
+      if (remaining > Duration.zero) {
+        await Future<void>.delayed(remaining);
+      }
+    }
   }
 
   @override
@@ -365,7 +380,7 @@ class _SplashRoadPainter extends CustomPainter {
         ..strokeWidth = 1.5
         ..strokeCap = StrokeCap.round,
     );
-    final metrics = path.computeMetrics();
+    final metrics = path.computeMetrics().toList(growable: false);
     if (metrics.isEmpty) return;
     final metric = metrics.first;
     final dashPaint = Paint()

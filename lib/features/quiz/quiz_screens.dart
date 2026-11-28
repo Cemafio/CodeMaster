@@ -106,48 +106,53 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       )),
     );
     if (questionState.isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: LoadingState(message: 'Chargement des questions…'),
+      );
     }
     if (questionState.hasError) {
-      return const Scaffold(
-        body: Center(child: Text('Impossible de charger les questions.')),
+      return Scaffold(
+        body: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Quiz indisponible',
+          message: 'Les questions locales n’ont pas pu être chargées.',
+          actionLabel: 'Réessayer',
+          onAction: () => ref.invalidate(
+            lessonQuestionsProvider((
+              categoryId: widget.categoryId,
+              lessonId: widget.lessonId,
+            )),
+          ),
+        ),
       );
     }
     final wrongIds = ref.watch(progressProvider).wrongIds;
     final items = _items(wrongIds, questionState.requireValue);
     if (items.isEmpty) {
+      final isAdmin =
+          ref.watch(authSessionProvider).currentUser?.isAdmin ?? false;
+      final destination = widget.reviewOnly
+          ? '/review'
+          : (isAdmin ? '/admin' : '/learn');
       return Scaffold(
         appBar: AppBar(),
-        body: PagePadding(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.auto_awesome_rounded,
-                color: AppTheme.green,
-                size: 64,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                widget.reviewOnly ? 'Tout est à jour !' : 'Leçon indisponible',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                widget.reviewOnly
-                    ? 'Aucune erreur à revoir dans cette catégorie.'
-                    : 'Cette catégorie n’existe pas dans le jeu de démonstration.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: () =>
-                    context.go(widget.reviewOnly ? '/review' : '/learn'),
-                child: const Text('Retour'),
-              ),
-            ],
-          ),
+        body: EmptyState(
+          icon: widget.reviewOnly
+              ? Icons.check_rounded
+              : Icons.menu_book_rounded,
+          title: widget.reviewOnly ? 'Aucune erreur à revoir' : 'Leçon vide',
+          message: widget.reviewOnly
+              ? 'Les questions ratées apparaîtront ici après les quiz.'
+              : (isAdmin
+                    ? 'Ajoute des questions à cette leçon dans l’espace administrateur.'
+                    : 'Cette leçon ne contient pas encore de questions.'),
+          actionLabel: widget.reviewOnly
+              ? 'Retour aux révisions'
+              : (isAdmin ? 'Ajouter des questions' : 'Retour au parcours'),
+          actionIcon: widget.reviewOnly
+              ? Icons.replay_rounded
+              : Icons.route_rounded,
+          onAction: () => context.go(destination),
         ),
       );
     }

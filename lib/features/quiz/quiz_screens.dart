@@ -50,11 +50,17 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   int _index = 0;
   int? _selected;
   int _correct = 0;
+  List<QuizQuestion>? _reviewItems;
   final _stopwatch = Stopwatch()..start();
 
   List<QuizQuestion> _items(List<String> wrongIds, List<QuizQuestion> bank) {
     if (!widget.reviewOnly) return bank;
-    return bank.where((question) => wrongIds.contains(question.id)).toList();
+    // Freeze the review queue for this quiz. Answering correctly updates
+    // progressProvider immediately; rebuilding the queue from wrongIds here
+    // would remove the current item before the user advances.
+    return _reviewItems ??= bank
+        .where((question) => wrongIds.contains(question.id))
+        .toList();
   }
 
   void _answer(int index, QuizQuestion question) {

@@ -49,7 +49,9 @@ class ProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(progressProvider);
     final account = ref.watch(authSessionProvider).currentUser;
-    final unlockedBadges = _badges.keys.where(progress.badges.contains).length;
+    final earnedBadges = _badges.entries
+        .where((entry) => progress.badges.contains(entry.key))
+        .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Mon profil')),
       body: ListView(
@@ -60,28 +62,33 @@ class ProfileScreen extends ConsumerWidget {
           Row(
             children: [
               const Expanded(child: SectionTitle('Récompenses')),
-              _CountPill(label: '$unlockedBadges/${_badges.length} débloqués'),
+              _CountPill(
+                label:
+                    '${earnedBadges.length} récompense${earnedBadges.length > 1 ? 's' : ''}',
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          AppCard(
-            padding: const EdgeInsets.all(12),
-            child: GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 2,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.9,
-              children: [
-                for (final entry in _badges.entries)
-                  _BadgeItem(
-                    badge: entry.value,
-                    unlocked: progress.badges.contains(entry.key),
-                  ),
-              ],
+          if (earnedBadges.isEmpty)
+            const AppCard(
+              child: Text('Aucune récompense obtenue pour le moment.'),
+            )
+          else
+            AppCard(
+              padding: const EdgeInsets.all(12),
+              child: GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 2,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.9,
+                children: [
+                  for (final entry in earnedBadges)
+                    _BadgeItem(badge: entry.value),
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 23),
           const SectionTitle('Mon activité'),
           const SizedBox(height: 10),
@@ -760,23 +767,16 @@ class _ProfileDivider extends StatelessWidget {
 }
 
 class _BadgeItem extends StatelessWidget {
-  const _BadgeItem({required this.badge, required this.unlocked});
+  const _BadgeItem({required this.badge});
   final (String, String, IconData, Color) badge;
-  final bool unlocked;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
     decoration: BoxDecoration(
-      color: unlocked
-          ? badge.$4.withValues(alpha: .07)
-          : const Color(0xFFF6F7F6),
+      color: badge.$4.withValues(alpha: .07),
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: unlocked
-            ? badge.$4.withValues(alpha: .16)
-            : const Color(0xFFE9EDEA),
-      ),
+      border: Border.all(color: badge.$4.withValues(alpha: .16)),
     ),
     child: Row(
       children: [
@@ -784,16 +784,10 @@ class _BadgeItem extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: unlocked
-                ? badge.$4.withValues(alpha: .14)
-                : const Color(0xFFE9EDEA),
+            color: badge.$4.withValues(alpha: .14),
             shape: BoxShape.circle,
           ),
-          child: Icon(
-            badge.$3,
-            color: unlocked ? badge.$4 : const Color(0xFFADB6B1),
-            size: 18,
-          ),
+          child: Icon(badge.$3, color: badge.$4, size: 18),
         ),
         const SizedBox(width: 7),
         Expanded(
@@ -808,12 +802,12 @@ class _BadgeItem extends StatelessWidget {
                 style: TextStyle(
                   fontWeight: FontWeight.w900,
                   fontSize: 10,
-                  color: unlocked ? AppTheme.ink : AppTheme.muted,
+                  color: AppTheme.ink,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                unlocked ? badge.$2 : 'À débloquer',
+                badge.$2,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/models/learning_models.dart';
@@ -192,21 +193,33 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: .88, end: 1),
-              duration: const Duration(milliseconds: 420),
-              curve: Curves.easeOutBack,
-              builder: (context, scale, child) =>
-                  Transform.scale(scale: scale, child: child),
-              child: Container(
-                width: 82,
-                height: 82,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5F4EB),
-                  borderRadius: BorderRadius.circular(28),
+            Stack(
+              alignment: Alignment.bottomRight,
+              children: [
+                Lottie.asset(
+                  'assets/lottie/empty_state.json',
+                  width: 124,
+                  height: 124,
+                  animate: false,
+                  repeat: false,
                 ),
-                child: Icon(icon, color: AppTheme.green, size: 39),
-              ),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x180D3325),
+                        blurRadius: 12,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, color: AppTheme.green, size: 21),
+                ),
+              ],
             ),
             const SizedBox(height: 19),
             Text(

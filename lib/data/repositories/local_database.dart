@@ -592,7 +592,7 @@ class LocalDatabase {
   QuizQuestion _questionFromRow(Map<String, Object?> row) {
     final type = QuizQuestionType.values.firstWhere(
       (value) => value.name == row['type'],
-      orElse: () => QuizQuestionType.multipleChoice,
+      orElse: () => QuizQuestionType.multipleSelect,
     );
     final signName = row['sign_kind'] as String?;
     RoadSignKind? signKind;

@@ -48,7 +48,10 @@ class QuizScreen extends ConsumerStatefulWidget {
 
 class _QuizScreenState extends ConsumerState<QuizScreen> {
   int _index = 0;
-  int? _selected;
+  int? _selected; // choix unique
+  final Set<int> _picked = {}; // cases cochées (sélection multiple)
+  bool _answered = false; // la question est corrigée
+  bool _lastCorrect = false; // résultat de la dernière correction
   int _correct = 0;
   List<QuizQuestion>? _reviewItems;
   final _stopwatch = Stopwatch()..start();
@@ -64,10 +67,27 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
   }
 
   void _answer(int index, QuizQuestion question) {
-    if (_selected != null) return;
-    final isCorrect = index == question.correctAnswer;
+    if (_answered) return;
+    _submit(question, index == question.correctAnswer, selected: index);
+  }
+
+  void _toggle(int index) {
+    if (_answered) return;
     setState(() {
-      _selected = index;
+      if (!_picked.remove(index)) _picked.add(index);
+    });
+  }
+
+  void _validateMulti(QuizQuestion question) {
+    if (_answered || _picked.isEmpty) return;
+    _submit(question, question.isCorrectSelection(_picked));
+  }
+
+  void _submit(QuizQuestion question, bool isCorrect, {int? selected}) {
+    setState(() {
+      _answered = true;
+      _lastCorrect = isCorrect;
+      _selected = selected;
       if (isCorrect) _correct++;
     });
     ref.read(progressProvider.notifier).recordAnswer(question.id, isCorrect);
@@ -163,6 +183,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       );
     }
     final question = items[_index.clamp(0, items.length - 1)];
+    final isMulti = question.isMultiSelect;
     final progress = ref.watch(progressProvider);
     final category = categories.firstWhere(
       (item) => item.id == widget.categoryId,
@@ -205,8 +226,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
               children: [
                 Expanded(
                   child: MiniProgress(
-                    value:
-                        (_index + (_selected == null ? 0 : 1)) / items.length,
+                    value: (_index + (_answered ? 1 : 0)) / items.length,
                     height: 9,
                   ),
                 ),
@@ -236,7 +256,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                 QuizQuestionType.trueFalse => 'VRAI OU FAUX',
                 QuizQuestionType.signIdentification => 'IDENTIFIER UN PANNEAU',
                 QuizQuestionType.situation => 'MISE EN SITUATION',
-                QuizQuestionType.multipleChoice => 'CHOIX MULTIPLE',
+                QuizQuestionType.multipleSelect => 'SELECTION MULTIPLE',
               },
               style: const TextStyle(
                 color: AppTheme.muted,
@@ -267,7 +287,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
             ),
             const SizedBox(height: 18),
             Text(
-              'Choisissez la meilleure réponse',
+              isMulti
+                  ? 'Cochez toutes les bonnes réponses (${question.correctSet.length})'
+                  : 'Choisissez la meilleure réponse',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 12),
@@ -278,23 +300,24 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                 itemBuilder: (context, index) => _AnswerTile(
                   label: question.answers[index],
                   index: index,
-                  selected: _selected == index,
-                  locked: _selected != null,
-                  correct: index == question.correctAnswer,
-                  onTap: () => _answer(index, question),
+                  multi: isMulti,
+                  selected: isMulti ? _picked.contains(index) : _selected == index,
+                  locked: _answered,
+                  correct: question.correctSet.contains(index),
+                  onTap: () => isMulti ? _toggle(index) : _answer(index, question),
                 ),
               ),
             ),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
-              child: _selected == null
+              child: !_answered
                   ? const SizedBox.shrink()
                   : Container(
-                      key: ValueKey(_selected),
+                      key: ValueKey(_answered),
                       margin: const EdgeInsets.only(bottom: 13),
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: _selected == question.correctAnswer
+                        color: _lastCorrect
                             ? const Color(0xFFE7F5EC)
                             : const Color(0xFFFFECE9),
                         borderRadius: BorderRadius.circular(18),
@@ -303,10 +326,10 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
-                            _selected == question.correctAnswer
+                            _lastCorrect
                                 ? Icons.check_circle_rounded
                                 : Icons.info_rounded,
-                            color: _selected == question.correctAnswer
+                            color: _lastCorrect
                                 ? AppTheme.green
                                 : const Color(0xFFD45B4E),
                           ),
@@ -316,21 +339,21 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  _selected == question.correctAnswer
-                                      ? 'Bien joué !'
-                                      : 'À retenir',
+                                  _lastCorrect ? 'Bien joué !' : 'À retenir',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w900,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  question.explanation,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    height: 1.4,
+                                if (question.explanation.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    question.explanation,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.4,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -339,21 +362,30 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                     ),
             ),
             ElevatedButton(
-              onPressed: _selected == null
+              onPressed: (!_answered && !(isMulti && _picked.isNotEmpty))
                   ? null
                   : () {
+                      if (!_answered) {
+                        _validateMulti(question);
+                        return;
+                      }
                       if (_index == items.length - 1) {
                         _finish(items);
                       } else {
                         setState(() {
                           _index++;
                           _selected = null;
+                          _picked.clear();
+                          _answered = false;
+                          _lastCorrect = false;
                         });
                       }
                     },
               child: Text(
-                _selected == null
-                    ? 'Sélectionnez une réponse'
+                !_answered
+                    ? (isMulti
+                          ? (_picked.isEmpty ? 'Cochez vos réponses' : 'Valider')
+                          : 'Sélectionnez une réponse')
                     : (_index == items.length - 1
                           ? 'Voir le résultat'
                           : 'Question suivante'),
@@ -398,21 +430,50 @@ class _AnswerTile extends StatelessWidget {
     required this.locked,
     required this.correct,
     required this.onTap,
+    this.multi = false,
   });
   final String label;
   final int index;
   final bool selected;
   final bool locked;
   final bool correct;
+  final bool multi;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final showCorrect = locked && correct;
-    final showWrong = selected && !correct;
+    final showWrong = locked && selected && !correct;
+    final picked = !locked && selected; // coché, pas encore corrigé
+    final result = showCorrect || showWrong;
     final color = showCorrect
         ? AppTheme.green
         : (showWrong ? const Color(0xFFD45B4E) : const Color(0xFFE0E7E2));
+
+    Widget badge;
+    if (result) {
+      badge = Icon(
+        showCorrect ? Icons.check_rounded : Icons.close_rounded,
+        color: Colors.white,
+        size: 17,
+      );
+    } else if (multi) {
+      badge = Icon(
+        picked ? Icons.check_rounded : null,
+        color: Colors.white,
+        size: 17,
+      );
+    } else {
+      badge = Text(
+        String.fromCharCode(65 + index),
+        style: const TextStyle(
+          fontWeight: FontWeight.w800,
+          color: AppTheme.muted,
+          fontSize: 12,
+        ),
+      );
+    }
+
     return InkWell(
       onTap: locked ? null : onTap,
       borderRadius: BorderRadius.circular(17),
@@ -420,13 +481,15 @@ class _AnswerTile extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: (showCorrect || showWrong)
+          color: result
               ? color.withValues(alpha: .09)
-              : Colors.white,
+              : (picked ? AppTheme.green.withValues(alpha: .06) : Colors.white),
           borderRadius: BorderRadius.circular(17),
           border: Border.all(
-            color: (showCorrect || showWrong) ? color : const Color(0xFFE3E9E5),
-            width: (showCorrect || showWrong) ? 1.7 : 1,
+            color: result
+                ? color
+                : (picked ? AppTheme.green : const Color(0xFFE3E9E5)),
+            width: (result || picked) ? 1.7 : 1,
           ),
         ),
         child: Row(
@@ -435,27 +498,14 @@ class _AnswerTile extends StatelessWidget {
               width: 28,
               height: 28,
               decoration: BoxDecoration(
-                color: (showCorrect || showWrong)
+                color: result
                     ? color
-                    : const Color(0xFFF1F4F2),
-                shape: BoxShape.circle,
+                    : (picked ? AppTheme.green : const Color(0xFFF1F4F2)),
+                // Carré pour la sélection multiple, rond pour le choix unique.
+                shape: multi ? BoxShape.rectangle : BoxShape.circle,
+                borderRadius: multi ? BorderRadius.circular(8) : null,
               ),
-              child: Center(
-                child: (showCorrect || showWrong)
-                    ? Icon(
-                        showCorrect ? Icons.check_rounded : Icons.close_rounded,
-                        color: Colors.white,
-                        size: 17,
-                      )
-                    : Text(
-                        String.fromCharCode(65 + index),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.muted,
-                          fontSize: 12,
-                        ),
-                      ),
-              ),
+              child: Center(child: badge),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -463,7 +513,9 @@ class _AnswerTile extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: AppTheme.ink,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: (selected || picked)
+                      ? FontWeight.w800
+                      : FontWeight.w600,
                   height: 1.35,
                 ),
               ),

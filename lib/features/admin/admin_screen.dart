@@ -398,7 +398,7 @@ class _AdminLessonsTabState extends State<_AdminLessonsTab> {
   }
 }
 
-class _AdminRoadSignsTab extends StatelessWidget {
+class _AdminRoadSignsTab extends StatefulWidget {
   const _AdminRoadSignsTab({
     required this.signs,
     required this.onAdd,
@@ -412,81 +412,187 @@ class _AdminRoadSignsTab extends StatelessWidget {
   final ValueChanged<RoadSign> onDelete;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.transparent,
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: onAdd,
-      icon: const Icon(Icons.add_rounded),
-      label: const Text('Ajouter un panneau'),
-    ),
-    body: signs.isEmpty
-        ? const EmptyState(
-            icon: Icons.traffic_rounded,
-            title: 'Bibliothèque vide',
-            message: 'Ajoute les panneaux de ta formation ici.',
-          )
-        : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(17, 14, 17, 95),
-            itemCount: signs.length + 1,
-            separatorBuilder: (_, _) => const SizedBox(height: 9),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return const Padding(
-                  padding: EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    'Gère les noms, significations, explications et illustrations de la bibliothèque.',
-                    style: TextStyle(color: AppTheme.muted),
-                  ),
-                );
-              }
-              final sign = signs[index - 1];
-              return AppCard(
-                child: Row(
-                  children: [
-                    RoadSignArtwork(
-                      kind: sign.kind,
-                      size: 52,
-                      semanticLabel: sign.name,
-                      imageBytes: sign.imageBytes,
+  State<_AdminRoadSignsTab> createState() => _AdminRoadSignsTabState();
+}
+
+class _AdminRoadSignsTabState extends State<_AdminRoadSignsTab> {
+  final _search = TextEditingController();
+  String _query = '';
+  String? _category;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<String> get _categories =>
+      (widget.signs.map((s) => s.category).toSet().toList()..sort());
+
+  List<RoadSign> get _filtered {
+    final q = _query.trim().toLowerCase();
+    return widget.signs
+        .where((sign) {
+          if (_category != null && sign.category != _category) return false;
+          if (q.isEmpty) return true;
+          return sign.name.toLowerCase().contains(q) ||
+              sign.meaning.toLowerCase().contains(q) ||
+              sign.explanation.toLowerCase().contains(q);
+        })
+        .toList(growable: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = _filtered;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: widget.onAdd,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Ajouter un panneau'),
+      ),
+      body: widget.signs.isEmpty
+          ? const EmptyState(
+              icon: Icons.traffic_rounded,
+              title: 'Bibliothèque vide',
+              message: 'Ajoute les panneaux de ta formation ici.',
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(17, 14, 17, 8),
+                  child: TextField(
+                    controller: _search,
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: InputDecoration(
+                      hintText: 'Rechercher un panneau…',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Effacer',
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                            ),
                     ),
-                    const SizedBox(width: 13),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            sign.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          Text(
-                            '${sign.category} · ${sign.meaning}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppTheme.muted,
-                              fontSize: 12,
+                  ),
+                ),
+                SizedBox(
+                  height: 44,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 17),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: const Text('Tous'),
+                          selected: _category == null,
+                          onSelected: (_) => setState(() => _category = null),
+                        ),
+                      ),
+                      for (final category in _categories)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(category),
+                            selected: _category == category,
+                            onSelected: (_) => setState(
+                              () => _category = _category == category
+                                  ? null
+                                  : category,
                             ),
                           ),
-                        ],
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(17, 4, 17, 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${filtered.length} sur ${widget.signs.length} panneaux',
+                      style: const TextStyle(
+                        color: AppTheme.muted,
+                        fontSize: 12,
                       ),
                     ),
-                    PopupMenuButton<String>(
-                      onSelected: (action) =>
-                          action == 'edit' ? onEdit(sign) : onDelete(sign),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'edit', child: Text('Modifier')),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text('Supprimer'),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
-              );
-            },
-          ),
-  );
+                Expanded(
+                  child: filtered.isEmpty
+                      ? const Center(
+                          child: Text('Aucun panneau ne correspond.'),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(17, 6, 17, 95),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 9),
+                          itemBuilder: (context, index) {
+                            final sign = filtered[index];
+                            return AppCard(
+                              child: Row(
+                                children: [
+                                  RoadSignArtwork(
+                                    kind: sign.kind,
+                                    size: 52,
+                                    semanticLabel: sign.name,
+                                    imageBytes: sign.imageBytes,
+                                  ),
+                                  const SizedBox(width: 13),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          sign.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${sign.category} · ${sign.meaning}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: AppTheme.muted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuButton<String>(
+                                    onSelected: (action) => action == 'edit'
+                                        ? widget.onEdit(sign)
+                                        : widget.onDelete(sign),
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'edit',
+                                        child: Text('Modifier'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Supprimer'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 class _AdminAccountsTab extends StatelessWidget {
@@ -894,6 +1000,14 @@ class _LessonEditorState extends State<_LessonEditor> {
   }
 }
 
+String _questionTypeLabel(QuizQuestionType type) => switch (type) {
+  // QuizQuestionType.multipleChoice => 'Choix multiple',
+  QuizQuestionType.trueFalse => 'Vrai ou faux',
+  QuizQuestionType.signIdentification => 'Identifier un panneau',
+  QuizQuestionType.situation => 'Mise en situation',
+  QuizQuestionType.multipleSelect => 'Sélection multiple',
+};
+
 class LessonQuestionsScreen extends ConsumerWidget {
   const LessonQuestionsScreen({super.key, required this.lessonId});
   final String lessonId;
@@ -1000,16 +1114,64 @@ class LessonQuestionsScreen extends ConsumerWidget {
                                   );
                                 }
                                 if (value == 'delete') {
-                                  await ref
-                                      .read(localDatabaseProvider)
-                                      .deleteQuestion(question.id);
-                                  ref.invalidate(
-                                    lessonQuestionsProvider((
-                                      categoryId: lesson.categoryId,
-                                      lessonId: lesson.id,
-                                    )),
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (dialogContext) => AlertDialog(
+                                      title: const Text(
+                                        'Supprimer cette question ?',
+                                      ),
+                                      content: Text(
+                                        question.prompt,
+                                        maxLines: 4,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () => Navigator.pop(
+                                            dialogContext,
+                                            false,
+                                          ),
+                                          child: const Text('Annuler'),
+                                        ),
+                                        FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: Colors.red,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          onPressed: () => Navigator.pop(
+                                            dialogContext,
+                                            true,
+                                          ),
+                                          child: const Text('Supprimer'),
+                                        ),
+                                      ],
+                                    ),
                                   );
-                                  ref.invalidate(lessonsProvider);
+                                  if (confirmed != true) return; /*  */
+                                  try {
+                                    await ref
+                                        .read(localDatabaseProvider)
+                                        .deleteQuestion(question.id);
+                                    ref.invalidate(
+                                      lessonQuestionsProvider((
+                                        categoryId: lesson.categoryId,
+                                        lessonId: lesson.id,
+                                      )),
+                                    );
+                                    ref.invalidate(lessonsProvider);
+                                  } catch (e, s) {
+                                    debugPrint(
+                                      'Suppression de la question impossible : $e\n$s',
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Suppression impossible : $e',
+                                        ),
+                                      ),
+                                    );
+                                  }
                                 }
                               },
                               itemBuilder: (context) => const [
@@ -1025,6 +1187,16 @@ class LessonQuestionsScreen extends ConsumerWidget {
                             ),
                           ],
                         ),
+
+                        Text(
+                          _questionTypeLabel(question.type),
+                          style: const TextStyle(
+                            color: AppTheme.muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
                         for (
                           var answerIndex = 0;
                           answerIndex < question.answers.length;
@@ -1071,6 +1243,9 @@ class _QuestionEditor extends StatefulWidget {
 }
 
 class _QuestionEditorState extends State<_QuestionEditor> {
+  static const _trueFalseAnswers = ['Vrai', 'Faux'];
+  late Set<int> _correctSet;
+
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _prompt;
   late final TextEditingController _explanation;
@@ -1079,25 +1254,35 @@ class _QuestionEditorState extends State<_QuestionEditor> {
   late int _answerCount;
   late QuizQuestionType _type;
   RoadSignKind? _signKind;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     final question = widget.question;
+    _type = question?.type ?? QuizQuestionType.multipleSelect;
     _prompt = TextEditingController(text: question?.prompt ?? '');
     _explanation = TextEditingController(text: question?.explanation ?? '');
-    _answerCount = question?.answers.length ?? 4;
-    _answers = List.generate(
-      4,
-      (index) => TextEditingController(
-        text: question != null && index < question.answers.length
-            ? question.answers[index]
-            : '',
-      ),
-    );
-    _correctAnswer = question?.correctAnswer ?? 0;
-    _type = question?.type ?? QuizQuestionType.multipleChoice;
     _signKind = question?.signKind;
+
+    if (_type == QuizQuestionType.trueFalse) {
+      _answerCount = 2;
+    } else {
+      _answerCount = (question?.answers.length ?? 4).clamp(2, 4);
+    }
+    _answers = List.generate(4, (index) {
+      String text = '';
+      if (_type == QuizQuestionType.trueFalse) {
+        if (index < 2) text = _trueFalseAnswers[index];
+      } else if (question != null && index < question.answers.length) {
+        text = question.answers[index];
+      }
+      return TextEditingController(text: text);
+    });
+    _correctAnswer = (question?.correctAnswer ?? 0).clamp(0, _answerCount - 1);
+    _correctSet = (_type == QuizQuestionType.multipleSelect && question != null)
+        ? Set<int>.of(question.correctSet)
+        : <int>{};
   }
 
   @override
@@ -1110,12 +1295,90 @@ class _QuestionEditorState extends State<_QuestionEditor> {
     super.dispose();
   }
 
+  void _onTypeChanged(QuizQuestionType value) {
+    setState(() {
+      final previous = _type;
+      _type = value;
+      if (value == QuizQuestionType.trueFalse) {
+        _answerCount = 2;
+        _answers[0].text = _trueFalseAnswers[0];
+        _answers[1].text = _trueFalseAnswers[1];
+        _answers[2].clear();
+        _answers[3].clear();
+        if (_correctAnswer > 1) _correctAnswer = 0;
+      } else if (previous == QuizQuestionType.trueFalse) {
+        // On quitte Vrai/Faux : on repart d'un formulaire vide.
+        for (final controller in _answers) {
+          controller.clear();
+        }
+        _answerCount = 4;
+        _correctAnswer = 0;
+      }
+      if (value != QuizQuestionType.signIdentification) _signKind = null;
+      if (value == QuizQuestionType.multipleSelect) {
+        _correctSet = {_correctAnswer.clamp(0, _answerCount - 1)};
+      }
+    });
+  }
+
+  void _removeAnswer(int index) {
+    if (_answerCount <= 2) return;
+    setState(() {
+      for (var i = index; i < _answerCount - 1; i++) {
+        _answers[i].text = _answers[i + 1].text;
+      }
+      _answers[_answerCount - 1].clear();
+      _answerCount--;
+      _correctSet = {
+        for (final i in _correctSet)
+          if (i != index) i > index ? i - 1 : i,
+      };
+      if (_correctAnswer == index) {
+        _correctAnswer = 0;
+      } else if (_correctAnswer > index) {
+        _correctAnswer--;
+      }
+    });
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _save() async {
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
-    final answers = _answers
-        .take(_answerCount)
-        .map((item) => item.text.trim())
-        .toList();
+
+    final isTrueFalse = _type == QuizQuestionType.trueFalse;
+    final answers = isTrueFalse
+        ? List<String>.of(_trueFalseAnswers)
+        : _answers.take(_answerCount).map((c) => c.text.trim()).toList();
+
+    final unique = answers.map((a) => a.toLowerCase()).toSet();
+    if (unique.length != answers.length) {
+      _toast('Deux réponses sont identiques. Modifie-en une.');
+      return;
+    }
+
+    if (_correctAnswer < 0 || _correctAnswer >= answers.length) {
+      _toast('Choisis la bonne réponse.');
+      return;
+    }
+    final isMulti = _type == QuizQuestionType.multipleSelect;
+    if (isMulti) {
+      _correctSet.removeWhere((i) => i >= answers.length);
+      if (_correctSet.length < 2) {
+        _toast('Coche au moins deux bonnes réponses.');
+        return;
+      }
+    } else if (_correctAnswer < 0 || _correctAnswer >= answers.length) {
+      _toast('Choisis la bonne réponse.');
+      return;
+    }
+
     final question = QuizQuestion(
       id:
           widget.question?.id ??
@@ -1123,29 +1386,33 @@ class _QuestionEditorState extends State<_QuestionEditor> {
       categoryId: widget.lesson.categoryId,
       prompt: _prompt.text.trim(),
       answers: answers,
-      correctAnswer: _correctAnswer,
+      correctAnswer: isMulti ? encodeCorrectSet(_correctSet) : _correctAnswer,
       explanation: _explanation.text.trim(),
       difficulty: widget.question?.difficulty ?? 1,
       type: _type,
       signKind: _type == QuizQuestionType.signIdentification ? _signKind : null,
     );
+
     final container = ProviderScope.containerOf(context);
-    await container
-        .read(localDatabaseProvider)
-        .saveQuestion(question, lessonId: widget.lesson.id);
+    setState(() => _saving = true);
+    try {
+      await container
+          .read(localDatabaseProvider)
+          .saveQuestion(question, lessonId: widget.lesson.id);
+    } catch (e, s) {
+      debugPrint('Enregistrement de la question impossible : $e\n$s');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _toast('Enregistrement impossible : $e');
+      return;
+    }
     if (mounted) Navigator.pop(context, true);
   }
-
-  String _typeLabel(QuizQuestionType type) => switch (type) {
-    QuizQuestionType.multipleChoice => 'Choix multiple',
-    QuizQuestionType.trueFalse => 'Vrai ou faux',
-    QuizQuestionType.signIdentification => 'Identifier un panneau',
-    QuizQuestionType.situation => 'Mise en situation',
-  };
 
   @override
   Widget build(BuildContext context) {
     final dialogHeight = MediaQuery.sizeOf(context).height * .92;
+    final isTrueFalse = _type == QuizQuestionType.trueFalse;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: SizedBox(
@@ -1168,19 +1435,6 @@ class _QuestionEditorState extends State<_QuestionEditor> {
                   key: _formKey,
                   child: ListView(
                     children: [
-                      TextFormField(
-                        controller: _prompt,
-                        decoration: const InputDecoration(
-                          labelText: 'Question',
-                        ),
-                        minLines: 2,
-                        maxLines: 4,
-                        validator: (value) =>
-                            value == null || value.trim().isEmpty
-                            ? 'Écris la question.'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
                       DropdownButtonFormField<QuizQuestionType>(
                         initialValue: _type,
                         decoration: const InputDecoration(
@@ -1190,10 +1444,28 @@ class _QuestionEditorState extends State<_QuestionEditor> {
                           for (final type in QuizQuestionType.values)
                             DropdownMenuItem(
                               value: type,
-                              child: Text(_typeLabel(type)),
+                              child: Text(_questionTypeLabel(type)),
                             ),
                         ],
-                        onChanged: (value) => setState(() => _type = value!),
+                        onChanged: (value) {
+                          if (value != null) _onTypeChanged(value);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _prompt,
+                        decoration: InputDecoration(
+                          labelText: isTrueFalse ? 'Affirmation' : 'Question',
+                          helperText: isTrueFalse
+                              ? 'Écris une phrase à juger vraie ou fausse.'
+                              : null,
+                        ),
+                        minLines: 2,
+                        maxLines: 4,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'Ce champ est obligatoire.'
+                            : null,
                       ),
                       if (_type == QuizQuestionType.signIdentification) ...[
                         const SizedBox(height: 12),
@@ -1216,44 +1488,114 @@ class _QuestionEditorState extends State<_QuestionEditor> {
                               setState(() => _signKind = value),
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      for (var index = 0; index < _answerCount; index++) ...[
-                        TextFormField(
-                          controller: _answers[index],
-                          decoration: InputDecoration(
-                            labelText: 'Réponse ${index + 1}',
-                          ),
-                          validator: (value) =>
-                              value == null || value.trim().isEmpty
-                              ? 'Complète cette réponse.'
-                              : null,
+                      const SizedBox(height: 16),
+                      if (isTrueFalse) ...[
+                        const Text(
+                          'Bonne réponse',
+                          style: TextStyle(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 8),
-                      ],
-                      if (_answerCount < 4)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => setState(() => _answerCount++),
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('Ajouter une réponse'),
-                          ),
-                        ),
-                      DropdownButtonFormField<int>(
-                        initialValue: _correctAnswer,
-                        decoration: const InputDecoration(
-                          labelText: 'Bonne réponse',
-                        ),
-                        items: [
-                          for (var index = 0; index < _answerCount; index++)
-                            DropdownMenuItem(
-                              value: index,
-                              child: Text('Réponse ${index + 1}'),
+                        SegmentedButton<int>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 0,
+                              label: Text('Vrai'),
+                              icon: Icon(Icons.check_rounded),
                             ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _correctAnswer = value!),
-                      ),
+                            ButtonSegment(
+                              value: 1,
+                              label: Text('Faux'),
+                              icon: Icon(Icons.close_rounded),
+                            ),
+                          ],
+                          selected: {_correctAnswer},
+                          onSelectionChanged: (selection) =>
+                              setState(() => _correctAnswer = selection.first),
+                        ),
+                      ] else ...[
+                        const Text(
+                          'Réponses',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Touche le cercle à gauche pour marquer la bonne réponse.',
+                          style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                        ),
+                        const SizedBox(height: 8),
+                        for (var index = 0; index < _answerCount; index++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                IconButton(
+                                  tooltip:
+                                      _type == QuizQuestionType.multipleSelect
+                                      ? 'Bonne réponse (plusieurs possibles)'
+                                      : 'Bonne réponse',
+                                  onPressed: () => setState(() {
+                                    if (_type ==
+                                        QuizQuestionType.multipleSelect) {
+                                      _correctSet.contains(index)
+                                          ? _correctSet.remove(index)
+                                          : _correctSet.add(index);
+                                    } else {
+                                      _correctAnswer = index;
+                                    }
+                                  }),
+                                  icon: Icon(
+                                    _type == QuizQuestionType.multipleSelect
+                                        ? (_correctSet.contains(index)
+                                              ? Icons.check_box_rounded
+                                              : Icons
+                                                    .check_box_outline_blank_rounded)
+                                        : (index == _correctAnswer
+                                              ? Icons.check_circle_rounded
+                                              : Icons
+                                                    .radio_button_unchecked_rounded),
+                                    color:
+                                        (_type ==
+                                                QuizQuestionType.multipleSelect
+                                            ? _correctSet.contains(index)
+                                            : index == _correctAnswer)
+                                        ? AppTheme.green
+                                        : AppTheme.muted,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _answers[index],
+                                    decoration: InputDecoration(
+                                      labelText: 'Réponse ${index + 1}',
+                                    ),
+                                    validator: (value) =>
+                                        value == null || value.trim().isEmpty
+                                        ? 'Complète cette réponse.'
+                                        : null,
+                                  ),
+                                ),
+                                if (_answerCount > 2)
+                                  IconButton(
+                                    tooltip: 'Retirer cette réponse',
+                                    onPressed: () => _removeAnswer(index),
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline_rounded,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (_answerCount < 4)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(() => _answerCount++),
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Ajouter une réponse'),
+                            ),
+                          ),
+                      ],
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _explanation,
@@ -1272,13 +1614,21 @@ class _QuestionEditorState extends State<_QuestionEditor> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context, false),
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.pop(context, false),
                     child: const Text('Annuler'),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
-                    onPressed: _save,
-                    child: const Text('Enregistrer'),
+                    onPressed: _saving ? null : _save,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Enregistrer'),
                   ),
                 ],
               ),

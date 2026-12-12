@@ -39,10 +39,11 @@ class Lesson {
 }
 
 enum QuizQuestionType {
-  multipleChoice,
+  // multipleChoice,
   trueFalse,
   signIdentification,
   situation,
+  multipleSelect,
 }
 
 enum RoadSignKind {
@@ -67,7 +68,7 @@ class QuizQuestion {
     required this.correctAnswer,
     required this.explanation,
     required this.difficulty,
-    this.type = QuizQuestionType.multipleChoice,
+    this.type = QuizQuestionType.multipleSelect,
     this.signKind,
   });
 
@@ -102,4 +103,24 @@ class RoadSign {
   final RoadSignKind kind;
   final int colorValue;
   final Uint8List? imageBytes;
+}
+int encodeCorrectSet(Set<int> selected) =>
+    selected.fold<int>(0, (mask, i) => mask | (1 << i));
+
+extension QuizQuestionSelection on QuizQuestion {
+  bool get isMultiSelect => type == QuizQuestionType.multipleSelect;
+
+  /// Indices des bonnes réponses (une seule pour les autres types).
+  Set<int> get correctSet => isMultiSelect
+      ? {
+          for (var i = 0; i < answers.length; i++)
+            if (((correctAnswer >> i) & 1) == 1) i,
+        }
+      : {correctAnswer};
+
+  /// Vrai si la sélection de l'élève est exactement la bonne.
+  bool isCorrectSelection(Set<int> selected) {
+    final expected = correctSet;
+    return selected.length == expected.length && selected.containsAll(expected);
+  }
 }

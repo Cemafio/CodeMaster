@@ -14,6 +14,7 @@ import '../../shared/widgets/ui_components.dart';
 
 import 'road_sign_editor.dart';
 import 'sign_categories.dart';
+import 'lesson_category_editor.dart';
 
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({super.key});
@@ -113,6 +114,181 @@ class AdminScreen extends ConsumerWidget {
       context,
       onCreate: (name, color) =>
           _editRoadSign(context, ref, presetCategory: name, presetColor: color),
+    );
+  }
+
+  Future<void> _editLessonCategory(
+    BuildContext context,
+    WidgetRef ref, {
+    LearningCategory? category,
+  }) async {
+    final result = await showDialog<LearningCategory>(
+      context: context,
+      builder: (context) => LessonCategoryEditor(category: category),
+    );
+
+    if (result == null) return;
+
+    final savedCategory = LearningCategory(
+      id: result.id.isEmpty
+          ? 'category_${DateTime.now().microsecondsSinceEpoch}'
+          : result.id,
+      title: result.title,
+      subtitle: result.subtitle,
+      icon: result.icon,
+      colorValue: result.colorValue,
+    );
+
+    await ref.read(localDatabaseProvider).saveCategory(savedCategory);
+    await _refresh(ref);
+  }
+
+  Future<void> _manageLessonCategories(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Consumer(
+            builder: (context, sheetRef, _) {
+              final categoriesState = sheetRef.watch(categoriesProvider);
+
+              return categoriesState.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, __) =>
+                    const Text('Impossible de charger les catégories.'),
+                data: (categories) => SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.65,
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Catégories de leçons',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () async {
+                              Navigator.pop(sheetContext);
+                              await _editLessonCategory(context, ref);
+                            },
+                            icon: const Icon(Icons.add_circle_outline),
+                            tooltip: 'Ajouter une catégorie',
+                          ),
+                        ],
+                      ),
+                      const Divider(),
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: categories.length,
+                          itemBuilder: (context, index) {
+                            final category = categories[index];
+
+                            return ListTile(
+                              leading: CategoryGlyph(
+                                category: category,
+                                size: 38,
+                              ),
+                              title: Text(category.title),
+                              subtitle: Text(category.subtitle),
+                              trailing: PopupMenuButton<String>(
+                                onSelected: (value) async {
+                                  if (value == 'edit') {
+                                    Navigator.pop(sheetContext);
+                                    await _editLessonCategory(
+                                      context,
+                                      ref,
+                                      category: category,
+                                    );
+                                  }
+
+                                  if (value == 'delete') {
+                                    final confirmed = await showDialog<bool>(
+                                      context: context,
+                                      builder: (dialogContext) => AlertDialog(
+                                        title: const Text(
+                                          'Supprimer cette catégorie ?',
+                                        ),
+                                        content: Text(
+                                          'Voulez-vous supprimer « ${category.title} » ?',
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(
+                                              dialogContext,
+                                              false,
+                                            ),
+                                            child: const Text('Annuler'),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () => Navigator.pop(
+                                              dialogContext,
+                                              true,
+                                            ),
+                                            child: const Text('Supprimer'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+
+                                    if (confirmed != true) return;
+
+                                    try {
+                                      await ref
+                                          .read(localDatabaseProvider)
+                                          .deleteCategory(category.id);
+
+                                      await _refresh(ref);
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            e.toString().replaceFirst(
+                                              'Bad state: ',
+                                              '',
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'edit',
+                                    child: Text('Modifier'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Supprimer'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
     );
   }
 
@@ -216,6 +392,7 @@ class AdminScreen extends ConsumerWidget {
                 await _refresh(ref);
               },
               onRefresh: () => _refresh(ref),
+              onManageCategories: () => _manageLessonCategories(context, ref),
             ),
             roadSignsState.when(
               loading: () =>
@@ -256,6 +433,7 @@ class _AdminLessonsTab extends StatefulWidget {
     required this.onDelete,
     required this.onQuestions,
     required this.onRefresh,
+    required this.onManageCategories,
   });
 
   final List<LearningCategory> categories;
@@ -265,6 +443,7 @@ class _AdminLessonsTab extends StatefulWidget {
   final ValueChanged<Lesson> onDelete;
   final ValueChanged<Lesson> onQuestions;
   final Future<void> Function() onRefresh;
+  final VoidCallback onManageCategories;
 
   @override
   State<_AdminLessonsTab> createState() => _AdminLessonsTabState();
@@ -288,9 +467,37 @@ class _AdminLessonsTabState extends State<_AdminLessonsTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(17, 14, 17, 30),
         children: [
-          const Text(
-            'Choisis un thème pour afficher et gérer ses leçons.',
-            style: TextStyle(color: AppTheme.muted),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Listes des thèmes",
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      '${widget.categories.length} leçons',
+                      style: const TextStyle(
+                        color: AppTheme.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Gérer les catégories',
+                onPressed: widget.onManageCategories,
+                icon: const Icon(Icons.category_outlined),
+              ),
+              // IconButton(
+              //   tooltip: 'Gérer les catégories',
+              //   onPressed: () {},
+              //   icon: const Icon(Icons.add_rounded),
+              // ),
+            ],
           ),
           const SizedBox(height: 12),
           SizedBox(

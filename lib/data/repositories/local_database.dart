@@ -613,6 +613,76 @@ class LocalDatabase {
       signKind: signKind,
     );
   }
+
+  Future<void> saveCategory(LearningCategory category) async {
+    final existing = await db.query(
+      'categories',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [category.id],
+      limit: 1,
+    );
+
+    final values = {
+      'id': category.id,
+      'title': category.title,
+      'subtitle': category.subtitle,
+      'icon': category.icon,
+      'color_value': category.colorValue,
+    };
+
+    if (existing.isEmpty) {
+      await db.insert('categories', values);
+    } else {
+      await db.update(
+        'categories',
+        values,
+        where: 'id = ?',
+        whereArgs: [category.id],
+      );
+    }
+  }
+
+  Future<void> deleteCategory(String id) async {
+    await db.transaction((txn) async {
+      final lessonCount =
+          Sqflite.firstIntValue(
+            await txn.rawQuery(
+              'SELECT COUNT(*) FROM lessons WHERE category_id = ?',
+              [id],
+            ),
+          ) ??
+          0;
+
+      final questionCount =
+          Sqflite.firstIntValue(
+            await txn.rawQuery(
+              'SELECT COUNT(*) FROM questions WHERE category_id = ?',
+              [id],
+            ),
+          ) ??
+          0;
+
+      if (lessonCount > 0 || questionCount > 0) {
+        throw StateError(
+          'Impossible de supprimer cette catégorie : '
+          'elle contient encore des leçons ou des questions.',
+        );
+      }
+
+      final categoryCount =
+          Sqflite.firstIntValue(
+            await txn.rawQuery('SELECT COUNT(*) FROM categories'),
+          ) ??
+          0;
+
+      if (categoryCount <= 1) {
+        throw StateError('Tu dois conserver au moins une catégorie.');
+      }
+
+      await txn.delete('categories', where: 'id = ?', whereArgs: [id]);
+    });
+  }
 }
 
 String _derivePasswordHash(List<String> values) {

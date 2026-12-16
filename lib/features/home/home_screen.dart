@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:codemaster/features/signs/sign_quiz_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -127,39 +128,6 @@ class HomeScreen extends ConsumerWidget {
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
             SliverToBoxAdapter(
-              child: Row(
-                children: [
-                  const Expanded(child: SectionTitle('Reprendre le parcours')),
-                  Text(
-                    '${progress.correct} bonnes réponses',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 10)),
-            SliverToBoxAdapter(
-              child: _NextLessonCard(
-                category: primary,
-                lesson: nextLesson,
-                completed: completed,
-                totalLessons: categoryLessons.length,
-                questionCount: questionCount,
-                questionLoading: questionState?.isLoading ?? false,
-                questionError: questionState?.hasError ?? false,
-                isAdmin: isAdmin,
-                onTap: nextLesson == null
-                    ? () => context.go(isAdmin ? '/admin' : '/learn')
-                    : () => context.push(
-                        '/quiz/${primary.id}?lessonId=${nextLesson.id}',
-                      ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            SliverToBoxAdapter(
               child: SectionTitle(
                 'Explorer les thèmes',
                 action: 'Tout voir',
@@ -241,6 +209,12 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 12)),
+
+            const SliverToBoxAdapter(
+              child: SignQuizEntryCard(),
+            ),
+            
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
             SliverToBoxAdapter(
               child: InkWell(
                 onTap: () => context.push('/signs'),
@@ -296,7 +270,7 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 15)),
-            const SliverToBoxAdapter(child: Center(child: DemoPill())),
+            // const SliverToBoxAdapter(child: Center(child: DemoPill())),
             const SliverToBoxAdapter(child: SizedBox(height: 6)),
           ],
         ),

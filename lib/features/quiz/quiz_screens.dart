@@ -125,12 +125,15 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final roadSignsState = ref.watch(roadSignsProvider);
+    final roadSigns = roadSignsState.valueOrNull ?? <RoadSign>[];
     final questionState = ref.watch(
       lessonQuestionsProvider((
         categoryId: widget.categoryId,
         lessonId: widget.lessonId,
       )),
     );
+
     if (questionState.isLoading) {
       return const Scaffold(
         body: LoadingState(message: 'Chargement des questions…'),
@@ -267,19 +270,45 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
             ),
             const SizedBox(height: 10),
             if (question.signKind != null)
-              Center(
-                child: Container(
-                  width: 104,
-                  height: 104,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0F4F1),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: Center(
-                    child: RoadSignArtwork(kind: question.signKind!, size: 86),
-                  ),
-                ),
+              Builder(
+                builder: (context) {
+                  final matchingSigns = roadSigns
+                      .where((sign) => sign.kind == question.signKind)
+                      .toList();
+
+                  final roadSign = matchingSigns.isNotEmpty
+                      ? matchingSigns.first
+                      : null;
+
+                  return Center(
+                    child: Container(
+                      width: 140,
+                      height: 140,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0F4F1),
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: roadSign?.imageBytes != null
+                          ? Image.memory(
+                              roadSign!.imageBytes!,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) {
+                                return RoadSignArtwork(
+                                  kind: question.signKind!,
+                                  size: 100,
+                                );
+                              },
+                            )
+                          : RoadSignArtwork(
+                              kind: question.signKind!,
+                              size: 100,
+                            ),
+                    ),
+                  );
+                },
               ),
+
             if (question.signKind != null) const SizedBox(height: 14),
             Text(
               question.prompt,
@@ -301,10 +330,13 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                   label: question.answers[index],
                   index: index,
                   multi: isMulti,
-                  selected: isMulti ? _picked.contains(index) : _selected == index,
+                  selected: isMulti
+                      ? _picked.contains(index)
+                      : _selected == index,
                   locked: _answered,
                   correct: question.correctSet.contains(index),
-                  onTap: () => isMulti ? _toggle(index) : _answer(index, question),
+                  onTap: () =>
+                      isMulti ? _toggle(index) : _answer(index, question),
                 ),
               ),
             ),
@@ -384,7 +416,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
               child: Text(
                 !_answered
                     ? (isMulti
-                          ? (_picked.isEmpty ? 'Cochez vos réponses' : 'Valider')
+                          ? (_picked.isEmpty
+                                ? 'Cochez vos réponses'
+                                : 'Valider')
                           : 'Sélectionnez une réponse')
                     : (_index == items.length - 1
                           ? 'Voir le résultat'

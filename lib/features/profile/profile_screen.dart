@@ -399,7 +399,7 @@ class _ProfileHero extends StatelessWidget {
                     ),
                     const Icon(
                       Icons.directions_car_filled_rounded,
-                      color: Color(0xFFFFD980),
+                      color: Color(0xFFFFD980), 
                       size: 28,
                     ),
                   ],

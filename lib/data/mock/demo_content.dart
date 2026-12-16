@@ -2,13 +2,13 @@ import '../models/learning_models.dart';
 
 /// Thèmes disponibles pour classer les leçons créées dans l’espace admin.
 const categories = <LearningCategory>[
-  LearningCategory(
-    id: 'panneaux',
-    title: 'Panneaux',
-    subtitle: 'Lire la route',
-    icon: 'signpost',
-    colorValue: 0xFF38A878,
-  ),
+  // LearningCategory(
+  //   id: 'panneaux',
+  //   title: 'Panneaux',
+  //   subtitle: 'Lire la route',
+  //   icon: 'signpost',
+  //   colorValue: 0xFF38A878,
+  // ),
   LearningCategory(
     id: 'priorites',
     title: 'Priorités',
